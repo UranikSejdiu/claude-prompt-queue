@@ -1,7 +1,15 @@
 {
   "name": "prompt-queue",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "FIFO prompt queue: hold prompts with a shortcut or a prefix, see them above the input, and send one per turn, in order",
+  "author": {
+    "name": "UranikSejdiu",
+    "url": "https://github.com/UranikSejdiu"
+  },
+  "homepage": "https://github.com/UranikSejdiu/claude-prompt-queue#readme",
+  "repository": "https://github.com/UranikSejdiu/claude-prompt-queue",
+  "license": "MIT",
+  "keywords": ["prompt", "queue", "fifo", "productivity"],
   "types": "./types/index.d.ts",
   "userConfig": {
     "capture": {
