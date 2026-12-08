@@ -61,4 +61,6 @@ claude --plugin-dir .
 
 ## License
 
-MIT
+Free for non-commercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, hobby, research, school and non-profit use are all fine. Commercial use, including selling the plugin or bundling it into a paid product, needs written permission from the author.
+
+Versions 0.2.1 and earlier were released under MIT.
