@@ -1,0 +1,64 @@
+# prompt-queue
+
+A first-in, first-out prompt queue for Claude Code. Line up prompts while Claude is working. They wait above the prompt box and go out one per turn, in order, each sent as if you had typed it.
+
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install prompt-queue --marketplace UranikSejdiu/claude-prompt-queue
+```
+
+Answer `y` to add the marketplace, then pick a scope. From a shell:
+
+```
+claude plugin install prompt-queue --marketplace UranikSejdiu/claude-prompt-queue
+```
+
+In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, choose **Plugins**, add the marketplace `UranikSejdiu/claude-prompt-queue`, then add the plugin. A plugin installed from a terminal at the user scope also loads in the desktop app.
+
+## Queuing a prompt
+
+- **The queue shortcut (terminal).** Claude Code's `chat:queueSubmit` action (`ctrl+x enter` by default) sends the prompt to this queue instead of to Claude. To bind it to another combo, add this to `~/.claude/keybindings.json`:
+
+  ```json
+  {
+    "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+    "bindings": [{ "context": "Chat", "bindings": { "ctrl+q": "chat:queueSubmit" } }]
+  }
+  ```
+
+  Avoid `ctrl+enter`, which is `chat:sendNow` by default. The desktop app doesn't read `keybindings.json`, and its own hold shortcut isn't passed to plugins, so use the prefix there.
+- **The prefix.** Start a prompt with `>>` (you can change it) and it is queued with the prefix removed: `>> now write the tests`. This works everywhere, the desktop app included.
+- **`/queue <prompt>`** adds one. `/queue` opens the queue pane, and `/queue clear` empties the queue.
+
+When Claude is idle and nothing is waiting, a queued prompt is sent at once.
+
+## What you see
+
+Waiting prompts are listed above the prompt box, one dim `↳` line each, with **edit** and **✕** buttons. Under them a note says when the next one goes. The status line shows `queue: N`. The pane (`/queue`) has the full list, with reorder, pause/resume, send next and clear.
+
+If you stop a turn, or it fails, the queue pauses. Resume it from the band or the pane.
+
+## Settings
+
+Change these in `/config`, or under `pluginConfigs` in your settings.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `capture` | `both` | What queues a prompt: `key` (the queue shortcut), `prefix`, `both` or `off` (only `/queue` and the pane) |
+| `prefix` | `>>` | The prefix that marks a prompt for the queue |
+| `showBand` | `true` | List waiting prompts above the prompt box. When off, the pane opens at session start instead |
+
+## Develop
+
+```
+claude plugin validate .
+claude plugin test .
+claude --plugin-dir .
+```
+
+## License
+
+MIT

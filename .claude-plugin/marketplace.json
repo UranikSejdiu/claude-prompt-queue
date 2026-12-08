@@ -1,0 +1,6 @@
+{
+  "name": "claude-prompt-queue",
+  "description": "A FIFO prompt queue for Claude Code",
+  "owner": { "name": "UranikSejdiu" },
+  "plugins": [{ "name": "prompt-queue", "source": "./" }]
+}

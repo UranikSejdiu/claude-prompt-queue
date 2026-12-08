@@ -1,0 +1,27 @@
+{
+  "name": "prompt-queue",
+  "version": "0.2.0",
+  "description": "FIFO prompt queue: hold prompts with a shortcut or a prefix, see them above the input, and send one per turn, in order",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "capture": {
+      "type": "string",
+      "title": "What queues a prompt",
+      "description": "key: the queue-submit shortcut (chat:queueSubmit, ctrl+x enter by default; rebind it in ~/.claude/keybindings.json). prefix: a prompt that starts with the prefix below. both: either one. off: only /queue and the pane.",
+      "options": ["both", "key", "prefix", "off"],
+      "default": "both"
+    },
+    "prefix": {
+      "type": "string",
+      "title": "Queue prefix",
+      "description": "A prompt that starts with this is queued instead of sent, with the prefix removed.",
+      "default": ">>"
+    },
+    "showBand": {
+      "type": "boolean",
+      "title": "Show queued prompts above the input",
+      "description": "List waiting prompts in the band above the prompt box, with edit and remove.",
+      "default": true
+    }
+  }
+}
