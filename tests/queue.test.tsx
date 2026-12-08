@@ -193,11 +193,67 @@ test('a queued prompt can be edited from the band', async ($, on) => {
   await $.turn.start({ text: '', turnId: 't' })
   await $.prompt.submit(typed('>> frist draft'))
   const band = await $.ui.mount(BAND)
+  const dots: any = await band.find({ type: 'Button', text: '⋯' })
+  await band.press({ key: dots.key })
   const edit: any = await band.find({ type: 'Button', text: 'edit' })
   await band.press({ key: edit.key })
   const field: any = await band.find({ type: 'Input' })
   await band.input({ key: field.key, text: 'first draft' })
   await $.turn.complete({ ...TURN })
   expect(sent).toEqual(['first draft'])
+  await band.unmount()
+})
+
+const withImage = (text: string) =>
+  ({ text, wait: false, origin: { kind: 'sdk' }, attachments: [{ type: 'image', mediaType: 'image/png', id: 'img1' }] }) as any
+
+test('a prompt with an image while idle goes straight through, image and all', async ($, on) => {
+  const sent = engine(on)
+  const r: any = await $.prompt.submit(withImage('look at this'))
+  expect(r.drop).toBeUndefined()
+  expect(sent).toEqual(['look at this'])
+})
+
+test('an image prompt mid-turn is never lost: if its image cannot be kept it goes now', async ($, on) => {
+  const sent = engine(on)
+  await $.turn.start({ text: '', turnId: 't' })
+  const r: any = await $.prompt.submit(withImage('use this mockup'))
+  if (r.drop) {
+    // Kept: it waits like any other prompt and goes after the turn.
+    expect(sent).toEqual([])
+    await $.turn.complete({ ...TURN })
+    expect(sent[0]).toContain('use this mockup')
+  } else {
+    expect(sent).toEqual(['use this mockup'])
+  }
+})
+
+test('Steer sends a queued prompt into the running reply and skips the line', async ($, on) => {
+  const sent = engine(on)
+  await $.turn.start({ text: '', turnId: 't' })
+  await $.prompt.submit(typed('>> first'))
+  await $.prompt.submit(typed('>> urgent'))
+  const band = await $.ui.mount(BAND)
+  const steers: any[] = await band.findAll({ type: 'Button', text: /Steer/ })
+  expect(steers.length).toBe(2)
+  await band.press({ key: steers[1].key })
+  expect(sent).toEqual(['urgent'])
+  await $.turn.complete({ ...TURN })
+  expect(sent).toEqual(['urgent', 'first'])
+  await band.unmount()
+})
+
+test('the ⋯ menu moves a prompt up the line', async ($, on) => {
+  const sent = engine(on)
+  await $.turn.start({ text: '', turnId: 't' })
+  await $.prompt.submit(typed('>> a'))
+  await $.prompt.submit(typed('>> b'))
+  const band = await $.ui.mount(BAND)
+  const dots: any[] = await band.findAll({ type: 'Button', text: '⋯' })
+  await band.press({ key: dots[1].key })
+  const up: any = await band.find({ type: 'Button', text: 'move up' })
+  await band.press({ key: up.key })
+  await $.turn.complete({ ...TURN })
+  expect(sent).toEqual(['b'])
   await band.unmount()
 })

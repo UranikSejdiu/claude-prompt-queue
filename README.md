@@ -38,7 +38,7 @@ When Claude is idle and nothing is waiting, a queued prompt is sent at once.
 
 ## What you see
 
-Waiting prompts are listed above the prompt box, one dim `↳` line each, with **edit** and **✕** buttons. Under them a note says when the next one goes. The status line shows `queue: N`. The pane (`/queue`) has the full list, with reorder, pause/resume, send next and clear.
+Waiting prompts are listed above the prompt box, one row each, Codex style: **↪ Steer** sends that prompt into the running reply right away, **🗑** removes it, and **⋯** opens edit, move up and move down. A prompt sent with images shows `[N images]`. Under them a note says when the next one goes. The status line shows `queue: N`. The pane (`/queue`) has the full list, with reorder, pause/resume, send next and clear.
 
 If you stop a turn, or it fails, the queue pauses. Resume it from the band or the pane.
 

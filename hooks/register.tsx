@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PromptOrigin, Register } from 'claude-code'
+import type { EngineInterface, PromptOrigin, PromptSubmitAttachment, Register } from 'claude-code'
 
 import type { QueueItem } from '../types'
 
@@ -12,6 +12,7 @@ const items = atom({ plugin: 'prompt-queue', key: 'items' } as const, [], {
 })
 const paused = atom({ plugin: 'prompt-queue', key: 'paused' } as const, false)
 const editing = atom({ plugin: 'prompt-queue', key: 'editing' } as const, null)
+const more = atom({ plugin: 'prompt-queue', key: 'more' } as const, null) // the row whose ⋯ menu is open
 
 // Submissions a person made themselves: their own prompt box, the phone or web
 // bridge, the desktop app (an SDK host), or a channel the engine can't stamp.
@@ -41,16 +42,81 @@ async function sendNext($: EngineInterface, consent?: string) {
   if (!head) return
   working = true // the submit starts a turn; don't send a second one first
   const left = rest.length ? ` (${rest.length} left)` : ''
-  await $.ui.toast(`Queue: sending "${clip(head.text, 40)}"${left}`)
-  void $.prompt.submit(
-    consent ? { text: head.text, asUser: true, consent } : { text: head.text, asUser: true },
-  )
+  await $.ui.toast(`Queue: sending "${clip(label(head), 40)}"${left}`)
+  // A plugin's prompt can't carry images, so a held image goes as its saved
+  // path, which the model opens with Read.
+  const text = promptText(head)
+  void $.prompt.submit(consent ? { text, asUser: true, consent } : { text, asUser: true })
 }
 
-async function push($: EngineInterface, text: string) {
-  const list = await update($, items, l => [...l, { id: newId(), text }])
+function promptText(item: QueueItem) {
+  const pics = (item.images ?? []).map(p => `[Image: source: ${p}]`)
+  return [item.text, ...pics].filter(Boolean).join('\n\n')
+}
+
+// Steer: send this one into the running reply now, as Codex does. With no
+// reply running there's nothing to steer, so it starts its own turn.
+async function steer($: EngineInterface, id: string) {
+  let item: QueueItem | undefined
+  const rest = await update($, items, l => {
+    item = l.find(x => x.id === id)
+    return l.filter(x => x.id !== id)
+  })
+  await update($, more, () => null)
+  await showCount($, rest)
+  if (!item) return
+  await $.ui.toast(`Steering with "${clip(label(item), 40)}"`)
+  if (working) void $.prompt.submit({ text: promptText(item), asUser: true, wait: false })
+  else {
+    working = true
+    void $.prompt.submit({ text: promptText(item), asUser: true, consent: 'Pressed Steer in the prompt queue' })
+  }
+}
+
+async function push($: EngineInterface, text: string, images?: string[]) {
+  const item: QueueItem = images?.length ? { id: newId(), text, images } : { id: newId(), text }
+  const list = await update($, items, l => [...l, item])
   await showCount($, list)
   return list
+}
+
+// What a queued prompt shows as: its text, plus how many images ride with it.
+function label(item: { text: string; images?: string[] }) {
+  const n = item.images?.length ?? 0
+  const pics = n ? `[${n} image${n > 1 ? 's' : ''}]` : ''
+  return [item.text, pics].filter(Boolean).join(' ')
+}
+
+const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
+
+// Copies the submission's images into the session scratchpad while the prompt
+// is still in flight (the engine's handles die once it settles). Undefined if
+// any can't be saved, so the caller lets the prompt through rather than lose it.
+async function saveImages($: EngineInterface, list: readonly PromptSubmitAttachment[]) {
+  const dir = (await $.session.info()).scratchpadDir
+  if (!dir) return undefined
+  const paths: string[] = []
+  for (const a of list) {
+    if (a.type !== 'image' || !a.id) return undefined
+    let base64 = ''
+    let mediaType = 'image/png'
+    let offset: number | undefined
+    do {
+      const r = await $.prompt.media(offset === undefined ? { id: a.id } : { id: a.id, offset })
+      if (r.base64 === undefined) return undefined
+      base64 += r.base64
+      mediaType = r.mediaType
+      offset = r.next
+    } while (offset !== undefined)
+    const path = `${dir.replace(/[\\/]+$/, '')}/prompt-queue/${newId()}.${EXT[mediaType] ?? 'png'}`
+    try {
+      await $.fs.write(path, { base64 })
+    } catch {
+      return undefined
+    }
+    paths.push(path)
+  }
+  return paths
 }
 
 async function add($: EngineInterface, text: string, consent: string) {
@@ -112,7 +178,7 @@ export const register: Register = (on, options) => {
   // Hold a prompt instead of sending it: the queue-submit shortcut, the prefix,
   // or any prompt typed while a turn is running.
   on('prompt.submit', async ($, e, next) => {
-    if (e.command || e.isMeta || e.attachments?.length || !PERSON.has(e.origin.kind)) return next(e)
+    if (e.command || e.isMeta || !PERSON.has(e.origin.kind)) return next(e)
     const lead = e.text.trimStart()
     const viaPrefix = byPrefix && lead.startsWith(prefix)
     const viaKey = byKey && e.wait
@@ -120,14 +186,23 @@ export const register: Register = (on, options) => {
     if (!viaPrefix && !viaKey && !viaWorking) return next(e)
 
     const text = (viaPrefix ? lead.slice(prefix.length) : e.text).trim()
-    if (!text) return { drop: 'Nothing to queue' }
+    const attached = e.attachments ?? []
+    if (!text && !attached.length) return { drop: 'Nothing to queue' }
 
     // Idle with nothing waiting: there is nothing to wait for, so send it now.
     const waiting = await read($, items)
     if (!working && !waiting.length && !(await read($, paused))) return next({ ...e, text })
 
-    const list = await push($, text)
-    await $.ui.toast(`Queued #${list.length}: "${clip(text, 40)}"`)
+    let images: string[] | undefined
+    if (attached.length) {
+      images = await saveImages($, attached).catch(() => undefined)
+      if (!images) {
+        await $.ui.toast("Couldn't keep this prompt's image for the queue, so it was sent now.")
+        return next({ ...e, text })
+      }
+    }
+    const list = await push($, text, images)
+    await $.ui.toast(`Queued #${list.length}: "${clip(label({ text, images }), 40)}"`)
     return { drop: 'Held in the prompt queue' }
   })
 
@@ -163,15 +238,17 @@ export const register: Register = (on, options) => {
     return done
   })
 
-  // Waiting prompts above the input, one dim "↳" line each, as Codex lists them.
+  // Waiting prompts above the input, Codex style: one row each with Steer,
+  // remove and a ⋯ menu (edit, move up, move down).
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (!showBand || e.props.hasSurvey || e.props.view.agentId) return next(e)
     const list = await read($, items)
     if (!list.length) return next(e)
     const isPaused = await read($, paused)
     const edit = await read($, editing)
+    const open = await read($, more)
     const { Box, Text, Button, Input } = $.ui.resolve(e)
-    const cols = Math.max(16, e.props.bodyColumns - 18)
+    const cols = Math.max(16, e.props.bodyColumns - 24)
     const shown = list.slice(0, BAND_ROWS)
 
     return (
@@ -186,25 +263,41 @@ export const register: Register = (on, options) => {
               submitLabel="save"
               onSubmit={async value => {
                 const clean = value.trim()
-                if (clean) await update($, items, l => l.map(x => (x.id === item.id ? { ...x, text: clean } : x)))
+                if (clean || item.images?.length) await update($, items, l => l.map(x => (x.id === item.id ? { ...x, text: clean } : x)))
                 else await removeItem($, item.id)
                 await update($, editing, () => null)
               }}
             />
           ) : (
-            <Box key={item.id} flexDirection="row" gap={1} alignItems="center">
-              <Text dimColor>↳</Text>
-              <Box flexGrow={1} flexShrink={1}>
-                <Text dimColor italic wrap="truncate-end">
-                  {clip(item.text, cols)}
-                </Text>
+            <Box key={item.id} flexDirection="column">
+              <Box flexDirection="row" gap={1} alignItems="center">
+                <Text dimColor>↳</Text>
+                <Box flexGrow={1} flexShrink={1}>
+                  <Text wrap="truncate-end">{clip(label(item), cols)}</Text>
+                </Box>
+                <Button key={`steer-${item.id}`} plain dimColor onPress={() => steer($, item.id)}>
+                  ↪ Steer
+                </Button>
+                <Button key={`rm-${item.id}`} plain dimColor onPress={() => removeItem($, item.id)}>
+                  🗑
+                </Button>
+                <Button key={`more-${item.id}`} plain dimColor onPress={() => update($, more, m => (m === item.id ? null : item.id))}>
+                  ⋯
+                </Button>
               </Box>
-              <Button key={`edit-${item.id}`} plain dimColor onPress={() => update($, editing, () => item.id)}>
-                edit
-              </Button>
-              <Button key={`rm-${item.id}`} plain dimColor onPress={() => removeItem($, item.id)}>
-                ✕
-              </Button>
+              {open === item.id && (
+                <Box flexDirection="row" gap={2} paddingLeft={2}>
+                  <Button key={`edit-${item.id}`} plain dimColor onPress={async () => { await update($, more, () => null); await update($, editing, () => item.id) }}>
+                    edit
+                  </Button>
+                  <Button key={`up-${item.id}`} plain dimColor onPress={() => moveItem($, item.id, -1)}>
+                    move up
+                  </Button>
+                  <Button key={`down-${item.id}`} plain dimColor onPress={() => moveItem($, item.id, 1)}>
+                    move down
+                  </Button>
+                </Box>
+              )}
             </Box>
           ),
         )}
@@ -276,7 +369,7 @@ export const register: Register = (on, options) => {
                 {`${i + 1}.`}
               </Text>
               <Box flexGrow={1} flexShrink={1}>
-                <Text wrap="truncate-end">{clip(item.text, cols)}</Text>
+                <Text wrap="truncate-end">{clip(label(item), cols)}</Text>
               </Box>
               {i > 0 && (
                 <Button key={`up-${item.id}`} plain onPress={() => moveItem($, item.id, -1)}>
