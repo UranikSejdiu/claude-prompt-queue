@@ -26,6 +26,7 @@ function engine(on: any) {
   on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('prompt.submit', (_: unknown, e: any) => {
     sent.push(e.text)
@@ -42,7 +43,7 @@ async function type(ui: any, text: string) {
 test('prompts queued during a turn go one per turn, in order', async ($, on) => {
   const sent = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
 
   const ui = await $.ui.mount(PANE)
   await type(ui, 'first')
@@ -63,7 +64,7 @@ test('prompts queued during a turn go one per turn, in order', async ($, on) => 
 
 test('a subagent finishing does not advance the queue', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   await $.command.run({ command: 'queue', args: 'only one' } as any)
   await $.turn.complete({ ...TURN, agentId: 'sub' } as any)
   expect(sent).toEqual([])
@@ -71,7 +72,7 @@ test('a subagent finishing does not advance the queue', async ($, on) => {
 
 test('a prompt added while idle is sent at once', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'idle' })
+  // no turn running
   const ui = await $.ui.mount(PANE)
   await type(ui, 'now please')
   expect(sent).toEqual(['now please'])
@@ -80,7 +81,7 @@ test('a prompt added while idle is sent at once', async ($, on) => {
 
 test('a stopped turn pauses the queue until resumed', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   const ui = await $.ui.mount(PANE)
   await type(ui, 'a')
   await type(ui, 'b')
@@ -114,7 +115,7 @@ const typed = (text: string, wait = false, kind = 'sdk') => ({ text, wait, origi
 
 test('the prefix holds a prompt mid-turn and the band lists it', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   const r: any = await $.prompt.submit(typed('>> write the tests'))
   expect(r.drop).toBeTruthy()
   expect(sent).toEqual([])
@@ -128,7 +129,7 @@ test('the prefix holds a prompt mid-turn and the band lists it', async ($, on) =
 
 test('any prompt sent mid-turn is held by default, and goes after the turn', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   const r: any = await $.prompt.submit(typed('fix the header too'))
   expect(r.drop).toBeTruthy()
   expect(sent).toEqual([])
@@ -138,15 +139,32 @@ test('any prompt sent mid-turn is held by default, and goes after the turn', asy
 
 test('a plain prompt while idle starts its turn as usual', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'idle' })
+  // no turn running
   const r: any = await $.prompt.submit(typed('hello'))
   expect(r.drop).toBeUndefined()
   expect(sent).toEqual(['hello'])
 })
 
-test('the queue-submit shortcut holds a prompt; a plain Enter passes', { options: { holdWhileWorking: false } }, async ($, on) => {
+test('a background agent alone does not hold a plain prompt', async ($, on) => {
   const sent = engine(on)
   await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: 'look around', turnId: 'bg', agentId: 'bg' } as any)
+  const r: any = await $.prompt.submit(typed('start from 1'))
+  expect(r.drop).toBeUndefined()
+  expect(sent).toEqual(['start from 1'])
+})
+
+test('after a turn ends, the next plain prompt goes straight through', async ($, on) => {
+  const sent = engine(on)
+  await $.turn.start({ text: '', turnId: 't' })
+  await $.turn.complete({ ...TURN })
+  await $.prompt.submit(typed('next idea'))
+  expect(sent).toEqual(['next idea'])
+})
+
+test('the queue-submit shortcut holds a prompt; a plain Enter passes', { options: { holdWhileWorking: false } }, async ($, on) => {
+  const sent = engine(on)
+  await $.turn.start({ text: '', turnId: 't' })
   const held: any = await $.prompt.submit(typed('later please', true, 'composer'))
   expect(held.drop).toBeTruthy()
   const plain: any = await $.prompt.submit(typed('right now', false, 'composer'))
@@ -158,21 +176,21 @@ test('the queue-submit shortcut holds a prompt; a plain Enter passes', { options
 
 test('a prefixed prompt while idle with nothing waiting goes straight through', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'idle' })
+  // no turn running
   await $.prompt.submit(typed('>> go'))
   expect(sent).toEqual(['go'])
 })
 
 test('capture off leaves prefixed prompts alone', { options: { capture: 'off' } }, async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   await $.prompt.submit(typed('>> literal', true))
   expect(sent).toEqual(['>> literal'])
 })
 
 test('a queued prompt can be edited from the band', async ($, on) => {
   const sent = engine(on)
-  await $.session.state({ status: 'busy' })
+  await $.turn.start({ text: '', turnId: 't' })
   await $.prompt.submit(typed('>> frist draft'))
   const band = await $.ui.mount(BAND)
   const edit: any = await band.find({ type: 'Button', text: 'edit' })

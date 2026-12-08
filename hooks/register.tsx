@@ -18,7 +18,9 @@ const editing = atom({ plugin: 'prompt-queue', key: 'editing' } as const, null)
 const PERSON: ReadonlySet<PromptOrigin['kind']> = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
 
 // Module state: starts over on reload, which is harmless.
-let status: 'busy' | 'waiting' | 'idle' = 'idle'
+// Whether a main-conversation reply turn is running. Not session.state's status,
+// which stays 'busy' while a background agent runs with no reply in progress.
+let working = false
 let draft = 0 // bumps the pane Input's key so a fresh, empty field is drawn
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -37,7 +39,7 @@ async function sendNext($: EngineInterface, consent?: string) {
   })
   await showCount($, rest)
   if (!head) return
-  status = 'busy'
+  working = true // the submit starts a turn; don't send a second one first
   const left = rest.length ? ` (${rest.length} left)` : ''
   await $.ui.toast(`Queue: sending "${clip(head.text, 40)}"${left}`)
   void $.prompt.submit(
@@ -56,7 +58,7 @@ async function add($: EngineInterface, text: string, consent: string) {
   if (!clean) return
   const list = await push($, clean)
   // Nothing running and nothing ahead of it: send right away.
-  if (list.length === 1 && status === 'idle' && !(await read($, paused))) {
+  if (list.length === 1 && !working && !(await read($, paused))) {
     await sendNext($, consent)
   }
 }
@@ -102,8 +104,8 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('session.state', async ($, e, next) => {
-    status = e.status
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) working = true
     return next(e)
   })
 
@@ -114,7 +116,7 @@ export const register: Register = (on, options) => {
     const lead = e.text.trimStart()
     const viaPrefix = byPrefix && lead.startsWith(prefix)
     const viaKey = byKey && e.wait
-    const viaWorking = byWorking && (status !== 'idle' || e.turnId !== undefined)
+    const viaWorking = byWorking && working
     if (!viaPrefix && !viaKey && !viaWorking) return next(e)
 
     const text = (viaPrefix ? lead.slice(prefix.length) : e.text).trim()
@@ -122,7 +124,7 @@ export const register: Register = (on, options) => {
 
     // Idle with nothing waiting: there is nothing to wait for, so send it now.
     const waiting = await read($, items)
-    if (status === 'idle' && !waiting.length && !(await read($, paused))) return next({ ...e, text })
+    if (!working && !waiting.length && !(await read($, paused))) return next({ ...e, text })
 
     const list = await push($, text)
     await $.ui.toast(`Queued #${list.length}: "${clip(text, 40)}"`)
@@ -149,7 +151,7 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (e.agentId) return done
-    status = 'idle'
+    working = false
     const list = await read($, items)
     if (!list.length || (await read($, paused))) return done
     if (e.reason !== 'answer' || e.isAborted) {
@@ -216,7 +218,7 @@ export const register: Register = (on, options) => {
               resume
             </Button>
           )}
-          {!isPaused && !e.props.isWorking && status === 'idle' && (
+          {!isPaused && !e.props.isWorking && !working && (
             <Button key="send" plain dimColor onPress={() => sendNext($, 'Pressed send now in the queue band')}>
               send now
             </Button>
@@ -256,7 +258,7 @@ export const register: Register = (on, options) => {
           <Button key="pause" onPress={() => update($, paused, p => !p)}>
             {isPaused ? 'Resume' : 'Pause'}
           </Button>
-          {list.length > 0 && status === 'idle' && (
+          {list.length > 0 && !working && (
             <Button key="send" variant="primary" onPress={() => sendNext($, 'Pressed Send next in the queue pane')}>
               Send next
             </Button>
