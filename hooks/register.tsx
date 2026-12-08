@@ -87,6 +87,9 @@ export const register: Register = (on, options) => {
   const prefix = String(options.prefix ?? '>>').trim()
   const byPrefix = (capture === 'both' || capture === 'prefix') && prefix.length > 0
   const showBand = options.showBand !== false
+  // Hold every prompt typed while Claude works, so Claude Code's own queue
+  // doesn't push it into the running turn. capture 'off' turns this off too.
+  const byWorking = capture !== 'off' && options.holdWhileWorking !== false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -104,13 +107,15 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Hold a prompt instead of sending it: the queue-submit shortcut, or the prefix.
+  // Hold a prompt instead of sending it: the queue-submit shortcut, the prefix,
+  // or any prompt typed while a turn is running.
   on('prompt.submit', async ($, e, next) => {
     if (e.command || e.isMeta || e.attachments?.length || !PERSON.has(e.origin.kind)) return next(e)
     const lead = e.text.trimStart()
     const viaPrefix = byPrefix && lead.startsWith(prefix)
     const viaKey = byKey && e.wait
-    if (!viaPrefix && !viaKey) return next(e)
+    const viaWorking = byWorking && (status !== 'idle' || e.turnId !== undefined)
+    if (!viaPrefix && !viaKey && !viaWorking) return next(e)
 
     const text = (viaPrefix ? lead.slice(prefix.length) : e.text).trim()
     if (!text) return { drop: 'Nothing to queue' }
@@ -226,7 +231,7 @@ export const register: Register = (on, options) => {
     const list = await read($, items)
     const isPaused = await read($, paused)
     const cols = Math.max(20, (e.props?.bodyColumns ?? 40) - 10)
-    const how = [byKey && 'the queue shortcut', byPrefix && `"${prefix}" before a prompt`, '/queue'].filter(Boolean).join(', ')
+    const how = [byWorking && 'any prompt sent while Claude works', byKey && 'the queue shortcut',byPrefix && `"${prefix}" before a prompt`, '/queue'].filter(Boolean).join(', ')
 
     return (
       <Box flexDirection="column" gap={1}>

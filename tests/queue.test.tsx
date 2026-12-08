@@ -126,7 +126,25 @@ test('the prefix holds a prompt mid-turn and the band lists it', async ($, on) =
   await band.unmount()
 })
 
-test('the queue-submit shortcut holds a prompt; a plain Enter passes', async ($, on) => {
+test('any prompt sent mid-turn is held by default, and goes after the turn', async ($, on) => {
+  const sent = engine(on)
+  await $.session.state({ status: 'busy' })
+  const r: any = await $.prompt.submit(typed('fix the header too'))
+  expect(r.drop).toBeTruthy()
+  expect(sent).toEqual([])
+  await $.turn.complete({ ...TURN })
+  expect(sent).toEqual(['fix the header too'])
+})
+
+test('a plain prompt while idle starts its turn as usual', async ($, on) => {
+  const sent = engine(on)
+  await $.session.state({ status: 'idle' })
+  const r: any = await $.prompt.submit(typed('hello'))
+  expect(r.drop).toBeUndefined()
+  expect(sent).toEqual(['hello'])
+})
+
+test('the queue-submit shortcut holds a prompt; a plain Enter passes', { options: { holdWhileWorking: false } }, async ($, on) => {
   const sent = engine(on)
   await $.session.state({ status: 'busy' })
   const held: any = await $.prompt.submit(typed('later please', true, 'composer'))

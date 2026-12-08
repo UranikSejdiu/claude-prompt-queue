@@ -1,6 +1,6 @@
 {
   "name": "prompt-queue",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "FIFO prompt queue: hold prompts with a shortcut or a prefix, see them above the input, and send one per turn, in order",
   "author": {
     "name": "UranikSejdiu",
@@ -29,6 +29,12 @@
       "type": "boolean",
       "title": "Show queued prompts above the input",
       "description": "List waiting prompts in the band above the prompt box, with edit and remove.",
+      "default": true
+    },
+    "holdWhileWorking": {
+      "type": "boolean",
+      "title": "Queue every prompt sent while Claude works",
+      "description": "A prompt you send while a turn is running waits in this queue, no prefix needed, instead of going into the running turn through Claude Code's own queue. Off when capture is off.",
       "default": true
     }
   }

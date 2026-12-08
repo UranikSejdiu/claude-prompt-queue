@@ -20,6 +20,7 @@ In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the 
 
 ## Queuing a prompt
 
+- **Just send it while Claude works.** Any prompt you send during a running turn waits here instead of going into that turn through Claude Code's own queue. It goes out when the turn ends, one per turn. Turn this off with the `holdWhileWorking` setting.
 - **The queue shortcut (terminal).** Claude Code's `chat:queueSubmit` action (`ctrl+x enter` by default) sends the prompt to this queue instead of to Claude. To bind it to another combo, add this to `~/.claude/keybindings.json`:
 
   ```json
@@ -49,6 +50,7 @@ Change these in `/config`, or under `pluginConfigs` in your settings.
 | --- | --- | --- |
 | `capture` | `both` | What queues a prompt: `key` (the queue shortcut), `prefix`, `both` or `off` (only `/queue` and the pane) |
 | `prefix` | `>>` | The prefix that marks a prompt for the queue |
+| `holdWhileWorking` | `true` | Queue every prompt sent while Claude works, not just prefixed ones. Off when `capture` is `off` |
 | `showBand` | `true` | List waiting prompts above the prompt box. When off, the pane opens at session start instead |
 
 ## Develop
