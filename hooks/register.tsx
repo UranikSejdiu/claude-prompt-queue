@@ -41,8 +41,6 @@ async function sendNext($: EngineInterface, consent?: string) {
   await showCount($, rest)
   if (!head) return
   working = true // the submit starts a turn; don't send a second one first
-  const left = rest.length ? ` (${rest.length} left)` : ''
-  await $.ui.toast(`Queue: sending "${clip(label(head), 40)}"${left}`)
   // A plugin's prompt can't carry images, so a held image goes as its saved
   // path, which the model opens with Read.
   const text = promptText(head)
@@ -65,7 +63,6 @@ async function steer($: EngineInterface, id: string) {
   await update($, more, () => null)
   await showCount($, rest)
   if (!item) return
-  await $.ui.toast(`Steering with "${clip(label(item), 40)}"`)
   if (working) void $.prompt.submit({ text: promptText(item), asUser: true, wait: false })
   else {
     working = true
@@ -201,9 +198,8 @@ export const register: Register = (on, options) => {
         return next({ ...e, text })
       }
     }
-    const list = await push($, text, images)
-    await $.ui.toast(`Queued #${list.length}: "${clip(label({ text, images }), 40)}"`)
-    return { drop: 'Held in the prompt queue' }
+    await push($, text, images)
+    return { drop: 'Queued above the input' }
   })
 
   on('command.run', { command: 'queue' }, async ($, e) => {
